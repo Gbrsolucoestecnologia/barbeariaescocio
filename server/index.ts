@@ -3,9 +3,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { config } from './config.ts';
-import { all, openDb } from './db/index.ts';
+import { all, closeDb, openDb } from './db/index.ts';
 import { loadUser, sameOrigin } from './lib/auth.ts';
 import { errorHandler } from './lib/http.ts';
+import { publicUrl, remoteStorage } from './lib/storage.ts';
 import { adminRouter } from './routes/admin/index.ts';
 import { authRouter } from './routes/auth.ts';
 import { loadContent, openingHours, publicRouter } from './routes/public.ts';
@@ -95,11 +96,16 @@ export function createApp() {
   app.use('/api/public', (req, res, next) => (req.path.startsWith('/webhooks/') ? next() : sameOrigin(req, res, next)), publicRouter);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
 
-  fs.mkdirSync(config.uploadsDir, { recursive: true });
-  app.use('/uploads', express.static(config.uploadsDir, {
-    maxAge: '30d', immutable: true, index: false, dotfiles: 'deny',
-    setHeaders: (res) => res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox"),
-  }));
+  if (remoteStorage()) {
+    // Na Vercel o vercel.json já repassa /uploads ao Storage; isto cobre o ambiente local
+    app.use('/uploads', (req, res) => res.redirect(302, publicUrl(req.path.slice(1))));
+  } else {
+    fs.mkdirSync(config.uploadsDir, { recursive: true });
+    app.use('/uploads', express.static(config.uploadsDir, {
+      maxAge: '30d', immutable: true, index: false, dotfiles: 'deny',
+      setHeaders: (res) => res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox"),
+    }));
+  }
 
   app.get('/robots.txt', (_req, res) => {
     res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /carrinho\nDisallow: /checkout\nSitemap: ${config.appUrl}/sitemap.xml\n`);
@@ -112,8 +118,10 @@ export function createApp() {
     res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${body}</urlset>`);
   });
 
-  if (fs.existsSync(path.join(distDir, 'index.html'))) {
-    const template = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+  // Na Vercel o HTML vem embutido no bundle (INDEX_HTML); localmente, de dist/index.html
+  const template = typeof INDEX_HTML === 'string' ? INDEX_HTML
+    : fs.existsSync(path.join(distDir, 'index.html')) ? fs.readFileSync(path.join(distDir, 'index.html'), 'utf8') : null;
+  if (template) {
     app.use(express.static(distDir, { index: false, maxAge: '7d', setHeaders: (res, p) => p.endsWith('.html') && res.setHeader('Cache-Control', 'no-cache') }));
     app.get(/.*/, (req, res) => {
       const isAdmin = req.path.startsWith('/admin');
@@ -127,10 +135,19 @@ export function createApp() {
   return app;
 }
 
+declare const INDEX_HTML: string | undefined;
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  openDb();
+  // Em `npm run dev` o banco local sobe junto com a API: tenta por alguns segundos antes de desistir
+  for (let i = 0; ; i++) {
+    try { openDb(); break; } catch (e) {
+      if (i >= 20) throw e;
+      closeDb();
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+    }
+  }
   createApp().listen(config.port, () => {
-    console.log(`API pronta em http://localhost:${config.port}  (banco: ${config.databasePath})`);
+    console.log(`API pronta em http://localhost:${config.port}`);
   });
 }

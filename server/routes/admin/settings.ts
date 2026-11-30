@@ -112,7 +112,7 @@ settingsRouter.get('/users/:id/sessions', usersPerm, (req, res) => {
 settingsRouter.get('/roles', usersPerm, (_req, res) => {
   res.json({
     permissions: Object.entries(PERMISSIONS).map(([key, label]) => ({ key, label })),
-    roles: all('SELECT * FROM roles ORDER BY rowid').map((r) => ({
+    roles: all('SELECT * FROM roles ORDER BY pos').map((r) => ({
       ...r,
       permissions: all('SELECT permission FROM role_permissions WHERE role_key = ?', r.key).map((p) => p.permission),
       users: get<{ n: number }>('SELECT COUNT(*) n FROM users WHERE role_key = ?', r.key)!.n,

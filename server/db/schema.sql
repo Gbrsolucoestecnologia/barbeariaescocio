@@ -1,11 +1,13 @@
--- Esc Barber — esquema do banco (SQLite, escrito de forma portável para PostgreSQL)
+-- Esc Barber — esquema do banco (PostgreSQL / Supabase). Idempotente: roda a cada inicialização.
 -- Valores monetários em centavos (INTEGER). Datas/horas UTC em ISO-8601 (TEXT).
 -- Datas de agenda: data local (YYYY-MM-DD) + minutos desde 00:00 no fuso da barbearia.
 
-PRAGMA foreign_keys = ON;
+SELECT pg_advisory_xact_lock(4200); -- evita DDL concorrente entre instâncias (o script todo é uma transação)
+CREATE EXTENSION IF NOT EXISTS citext;
 
 -- ───────────── Acesso ─────────────
 CREATE TABLE IF NOT EXISTS roles (
+  pos SERIAL,                          -- ordem de criação (exibição)
   key TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT ''
@@ -18,23 +20,23 @@ CREATE TABLE IF NOT EXISTS role_permissions (
 );
 
 CREATE TABLE IF NOT EXISTS professionals (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
   title TEXT NOT NULL DEFAULT '',
   bio TEXT NOT NULL DEFAULT '',
   photo_url TEXT,
   instagram TEXT,
-  commission_pct REAL NOT NULL DEFAULT 0 CHECK (commission_pct >= 0 AND commission_pct <= 100),
+  commission_pct DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (commission_pct >= 0 AND commission_pct <= 100),
   active INTEGER NOT NULL DEFAULT 1,
   show_on_site INTEGER NOT NULL DEFAULT 1,
   sort_order INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS users (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
-  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  email CITEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   role_key TEXT NOT NULL REFERENCES roles(key),
   professional_id INTEGER REFERENCES professionals(id) ON DELETE SET NULL,
@@ -42,7 +44,7 @@ CREATE TABLE IF NOT EXISTS users (
   must_change_password INTEGER NOT NULL DEFAULT 1,
   password_changed_at TEXT,
   last_login_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS user_permissions (
@@ -65,7 +67,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 
 CREATE TABLE IF NOT EXISTS login_attempts (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   email TEXT NOT NULL,
   ip TEXT NOT NULL,
   success INTEGER NOT NULL,
@@ -75,7 +77,7 @@ CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(email, at);
 CREATE INDEX IF NOT EXISTS idx_login_attempts_ip ON login_attempts(ip, at);
 
 CREATE TABLE IF NOT EXISTS password_resets (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   token_hash TEXT NOT NULL UNIQUE,
   expires_at TEXT NOT NULL,
@@ -84,8 +86,8 @@ CREATE TABLE IF NOT EXISTS password_resets (
 );
 
 CREATE TABLE IF NOT EXISTS audit_logs (
-  id INTEGER PRIMARY KEY,
-  at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  id SERIAL PRIMARY KEY,
+  at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   user_email TEXT,
   action TEXT NOT NULL,
@@ -100,7 +102,7 @@ CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_logs(at);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  updated_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS site_content (
@@ -112,7 +114,7 @@ CREATE TABLE IF NOT EXISTS site_content (
 );
 
 CREATE TABLE IF NOT EXISTS media (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN ('image','video')),
   url TEXT NOT NULL UNIQUE,
   original_name TEXT,
@@ -121,11 +123,11 @@ CREATE TABLE IF NOT EXISTS media (
   width INTEGER,
   height INTEGER,
   uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS gallery_items (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   type TEXT NOT NULL CHECK (type IN ('image','video','embed')),
   url TEXT NOT NULL,
   thumb_url TEXT,
@@ -133,12 +135,12 @@ CREATE TABLE IF NOT EXISTS gallery_items (
   category TEXT NOT NULL DEFAULT 'ambiente',
   sort_order INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 -- ───────────── Serviços, profissionais e horários ─────────────
 CREATE TABLE IF NOT EXISTS services (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
   slug TEXT NOT NULL UNIQUE,
   kind TEXT NOT NULL DEFAULT 'servico' CHECK (kind IN ('servico','plano')),
@@ -153,12 +155,12 @@ CREATE TABLE IF NOT EXISTS services (
   featured INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,
   sort_order INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS service_images (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   service_id INTEGER NOT NULL REFERENCES services(id) ON DELETE CASCADE,
   url TEXT NOT NULL,
   sort_order INTEGER NOT NULL DEFAULT 0
@@ -179,7 +181,7 @@ CREATE TABLE IF NOT EXISTS weekday_settings (
 );
 
 CREATE TABLE IF NOT EXISTS business_hours (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   weekday INTEGER NOT NULL REFERENCES weekday_settings(weekday),
   start_min INTEGER NOT NULL CHECK (start_min BETWEEN 0 AND 1440),
   end_min INTEGER NOT NULL CHECK (end_min BETWEEN 0 AND 1440),
@@ -187,7 +189,7 @@ CREATE TABLE IF NOT EXISTS business_hours (
 );
 
 CREATE TABLE IF NOT EXISTS professional_hours (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   professional_id INTEGER NOT NULL REFERENCES professionals(id) ON DELETE CASCADE,
   weekday INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
   start_min INTEGER NOT NULL,
@@ -196,7 +198,7 @@ CREATE TABLE IF NOT EXISTS professional_hours (
 );
 
 CREATE TABLE IF NOT EXISTS schedule_blocks (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   professional_id INTEGER REFERENCES professionals(id) ON DELETE CASCADE,  -- NULL = barbearia toda
   type TEXT NOT NULL CHECK (type IN ('fechamento','feriado','ferias','folga','bloqueio')),
   start_date TEXT NOT NULL,
@@ -205,7 +207,7 @@ CREATE TABLE IF NOT EXISTS schedule_blocks (
   end_min INTEGER,
   reason TEXT NOT NULL DEFAULT '',
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  created_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   CHECK (end_date >= start_date),
   CHECK ((start_min IS NULL AND end_min IS NULL) OR (start_min IS NOT NULL AND end_min > start_min))
 );
@@ -213,18 +215,18 @@ CREATE INDEX IF NOT EXISTS idx_blocks_dates ON schedule_blocks(start_date, end_d
 
 -- ───────────── Clientes e agendamentos ─────────────
 CREATE TABLE IF NOT EXISTS clients (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
   phone TEXT NOT NULL UNIQUE,          -- apenas dígitos, com DDI
   email TEXT,
   notes TEXT NOT NULL DEFAULT '',
   consent_at TEXT,
   anonymized_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS appointments (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   code TEXT NOT NULL UNIQUE,
   client_id INTEGER NOT NULL REFERENCES clients(id),
   service_id INTEGER NOT NULL REFERENCES services(id),
@@ -241,8 +243,8 @@ CREATE TABLE IF NOT EXISTS appointments (
   source TEXT NOT NULL DEFAULT 'online' CHECK (source IN ('online','presencial','telefone')),
   notes TEXT NOT NULL DEFAULT '',
   cancel_reason TEXT,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  created_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   CHECK (end_min > start_min)
 );
 CREATE INDEX IF NOT EXISTS idx_appt_pro_date ON appointments(professional_id, date);
@@ -250,34 +252,30 @@ CREATE INDEX IF NOT EXISTS idx_appt_date ON appointments(date);
 CREATE INDEX IF NOT EXISTS idx_appt_client ON appointments(client_id);
 
 -- Proteção contra sobreposição de horários no próprio banco
-CREATE TRIGGER IF NOT EXISTS trg_appt_no_overlap_ins
-BEFORE INSERT ON appointments
-WHEN NEW.status IN ('aguardando','confirmado','concluido')
+CREATE OR REPLACE FUNCTION appt_no_overlap() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  SELECT RAISE(ABORT, 'SLOT_CONFLICT') WHERE EXISTS (
-    SELECT 1 FROM appointments a
-    WHERE a.professional_id = NEW.professional_id AND a.date = NEW.date
-      AND a.status IN ('aguardando','confirmado','concluido')
-      AND a.start_min < NEW.end_min AND NEW.start_min < a.end_min
-  );
-END;
-
-CREATE TRIGGER IF NOT EXISTS trg_appt_no_overlap_upd
-BEFORE UPDATE OF date, start_min, end_min, professional_id, status ON appointments
-WHEN NEW.status IN ('aguardando','confirmado','concluido')
-BEGIN
-  SELECT RAISE(ABORT, 'SLOT_CONFLICT') WHERE EXISTS (
+  IF NEW.status IN ('aguardando','confirmado','concluido') AND EXISTS (
     SELECT 1 FROM appointments a
     WHERE a.id <> NEW.id AND a.professional_id = NEW.professional_id AND a.date = NEW.date
       AND a.status IN ('aguardando','confirmado','concluido')
       AND a.start_min < NEW.end_min AND NEW.start_min < a.end_min
-  );
-END;
+  ) THEN
+    RAISE EXCEPTION 'SLOT_CONFLICT';
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE OR REPLACE TRIGGER trg_appt_no_overlap_ins
+BEFORE INSERT ON appointments FOR EACH ROW EXECUTE FUNCTION appt_no_overlap();
+
+CREATE OR REPLACE TRIGGER trg_appt_no_overlap_upd
+BEFORE UPDATE OF date, start_min, end_min, professional_id, status ON appointments
+FOR EACH ROW EXECUTE FUNCTION appt_no_overlap();
 
 CREATE TABLE IF NOT EXISTS appointment_events (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
-  at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   action TEXT NOT NULL,
   details TEXT
@@ -285,7 +283,7 @@ CREATE TABLE IF NOT EXISTS appointment_events (
 
 -- ───────────── Lojas ─────────────
 CREATE TABLE IF NOT EXISTS product_categories (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   store TEXT NOT NULL CHECK (store IN ('barber','shop')),
   name TEXT NOT NULL,
   slug TEXT NOT NULL,
@@ -296,7 +294,7 @@ CREATE TABLE IF NOT EXISTS product_categories (
 );
 
 CREATE TABLE IF NOT EXISTS products (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   store TEXT NOT NULL CHECK (store IN ('barber','shop')),
   category_id INTEGER REFERENCES product_categories(id) ON DELETE SET NULL,
   name TEXT NOT NULL,
@@ -316,13 +314,13 @@ CREATE TABLE IF NOT EXISTS products (
   featured INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,
   sort_order INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  created_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   UNIQUE (store, slug)
 );
 
 CREATE TABLE IF NOT EXISTS product_images (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
   url TEXT NOT NULL,
   is_main INTEGER NOT NULL DEFAULT 0,
@@ -330,7 +328,7 @@ CREATE TABLE IF NOT EXISTS product_images (
 );
 
 CREATE TABLE IF NOT EXISTS product_variants (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   size TEXT NOT NULL DEFAULT '',
@@ -343,7 +341,7 @@ CREATE TABLE IF NOT EXISTS product_variants (
 );
 
 CREATE TABLE IF NOT EXISTS stock_movements (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
   variant_id INTEGER REFERENCES product_variants(id) ON DELETE SET NULL,
   delta INTEGER NOT NULL,
@@ -353,18 +351,18 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   unit_cost_cents INTEGER,
   notes TEXT NOT NULL DEFAULT '',
   user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 CREATE INDEX IF NOT EXISTS idx_stock_mov_product ON stock_movements(product_id, at);
 
 CREATE TABLE IF NOT EXISTS carts (
   id TEXT PRIMARY KEY,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS cart_items (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   cart_id TEXT NOT NULL REFERENCES carts(id) ON DELETE CASCADE,
   product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
   variant_id INTEGER REFERENCES product_variants(id) ON DELETE CASCADE,
@@ -373,7 +371,7 @@ CREATE TABLE IF NOT EXISTS cart_items (
 );
 
 CREATE TABLE IF NOT EXISTS orders (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   code TEXT NOT NULL UNIQUE,
   client_id INTEGER REFERENCES clients(id),
   customer_name TEXT NOT NULL,
@@ -391,13 +389,13 @@ CREATE TABLE IF NOT EXISTS orders (
   payment_status TEXT NOT NULL DEFAULT 'pendente'
     CHECK (payment_status IN ('pendente','aprovado','recusado','estornado')),
   notes TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
 
 CREATE TABLE IF NOT EXISTS order_items (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
   product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
   variant_id INTEGER REFERENCES product_variants(id) ON DELETE SET NULL,
@@ -412,16 +410,16 @@ CREATE TABLE IF NOT EXISTS order_items (
 );
 
 CREATE TABLE IF NOT EXISTS order_events (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-  at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   action TEXT NOT NULL,
   details TEXT
 );
 
 CREATE TABLE IF NOT EXISTS payments (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   order_id INTEGER REFERENCES orders(id),
   appointment_id INTEGER REFERENCES appointments(id),
   provider TEXT NOT NULL,              -- mercadopago | manual
@@ -430,23 +428,23 @@ CREATE TABLE IF NOT EXISTS payments (
   amount_cents INTEGER NOT NULL,
   method TEXT,
   raw TEXT,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_provider_ref ON payments(provider, provider_ref) WHERE provider_ref IS NOT NULL;
 
 -- ───────────── Financeiro ─────────────
 CREATE TABLE IF NOT EXISTS payment_methods (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
-  fee_pct REAL NOT NULL DEFAULT 0 CHECK (fee_pct >= 0 AND fee_pct < 100),
+  fee_pct DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (fee_pct >= 0 AND fee_pct < 100),
   fee_fixed_cents INTEGER NOT NULL DEFAULT 0 CHECK (fee_fixed_cents >= 0),
   active INTEGER NOT NULL DEFAULT 1,
   sort_order INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS finance_categories (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   type TEXT NOT NULL CHECK (type IN ('receita','despesa')),
   name TEXT NOT NULL,
   active INTEGER NOT NULL DEFAULT 1,
@@ -454,7 +452,7 @@ CREATE TABLE IF NOT EXISTS finance_categories (
 );
 
 CREATE TABLE IF NOT EXISTS finance_entries (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   type TEXT NOT NULL CHECK (type IN ('receita','despesa')),
   description TEXT NOT NULL,
   category_id INTEGER REFERENCES finance_categories(id),
@@ -476,8 +474,8 @@ CREATE TABLE IF NOT EXISTS finance_entries (
   notes TEXT NOT NULL DEFAULT '',
   reversal_of_id INTEGER REFERENCES finance_entries(id),
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 CREATE INDEX IF NOT EXISTS idx_fin_due ON finance_entries(due_date);
 CREATE INDEX IF NOT EXISTS idx_fin_comp ON finance_entries(competence_date);
@@ -486,7 +484,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_fin_origin ON finance_entries(origin_type, 
   WHERE origin_type IN ('agendamento','pedido') AND type = 'receita';
 
 CREATE TABLE IF NOT EXISTS finance_payments (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   entry_id INTEGER NOT NULL REFERENCES finance_entries(id) ON DELETE CASCADE,
   amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
   fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fee_cents >= 0),
@@ -494,14 +492,14 @@ CREATE TABLE IF NOT EXISTS finance_payments (
   payment_method_id INTEGER REFERENCES payment_methods(id),
   notes TEXT NOT NULL DEFAULT '',
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 CREATE INDEX IF NOT EXISTS idx_fin_pay_date ON finance_payments(paid_at);
 
 CREATE TABLE IF NOT EXISTS finance_entry_events (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   entry_id INTEGER NOT NULL REFERENCES finance_entries(id) ON DELETE CASCADE,
-  at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   action TEXT NOT NULL,
   details TEXT

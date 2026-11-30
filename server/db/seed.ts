@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.ts';
+import { remoteStorage } from '../lib/storage.ts';
 import { get, getSetting, nowIso, run, setSetting, tx } from './index.ts';
 import { DEFAULT_ROLES } from '../lib/permissions.ts';
 import { CONTENT_KEYS, DEFAULT_CONTENT, DEFAULT_SETTINGS } from '../lib/content-defaults.ts';
@@ -98,7 +99,7 @@ export function seed() {
  */
 export function importBrandLogo() {
   const file = ['png', 'webp', 'jpg', 'jpeg'].map((e) => path.resolve('brand', `logo.${e}`)).find((f) => fs.existsSync(f));
-  if (!file) return;
+  if (!file || remoteStorage()) return; // com Storage remoto a logo é enviada pelo script de migração
   const row = get<{ draft: string; published: string }>("SELECT draft, published FROM site_content WHERE key = 'brand'");
   if (!row) return;
   const pub = JSON.parse(row.published);

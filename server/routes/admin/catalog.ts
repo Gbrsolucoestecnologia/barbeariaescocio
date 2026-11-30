@@ -141,7 +141,7 @@ catalogRouter.put('/professionals/:id', requirePerm('professionals.manage'), (re
   if (!before) throw notFound();
   const b = parse(proSchema, req.body);
   if (!b.active && before.active) {
-    const future = get<{ n: number }>("SELECT COUNT(*) n FROM appointments WHERE professional_id = ? AND date >= date('now') AND status IN ('aguardando','confirmado')", id)!.n;
+    const future = get<{ n: number }>("SELECT COUNT(*) n FROM appointments WHERE professional_id = ? AND date >= to_char(CURRENT_DATE, 'YYYY-MM-DD') AND status IN ('aguardando','confirmado')", id)!.n;
     if (future > 0 && !req.query.force) throw conflict(`Este profissional tem ${future} atendimento(s) futuro(s). Reagende-os antes de desativar.`);
   }
   savePro(id, b);
@@ -197,7 +197,7 @@ catalogRouter.get('/clients', requirePerm('clients.view'), (req, res) => {
     if (d.length >= 4) params.push(`%${d}%`);
   }
   const filter = String(req.query.filter || '');
-  const having = filter === 'com_compras' ? 'WHERE orders_count > 0' : filter === 'com_atendimentos' ? 'WHERE appointments_count > 0' : filter === 'sem_retorno' ? "WHERE last_visit < date('now','-60 day')" : '';
+  const having = filter === 'com_compras' ? 'WHERE orders_count > 0' : filter === 'com_atendimentos' ? 'WHERE appointments_count > 0' : filter === 'sem_retorno' ? "WHERE last_visit < to_char(CURRENT_DATE - 60, 'YYYY-MM-DD')" : '';
   const sortMap: Record<string, string> = { gasto: 'total_spent_cents DESC', recente: 'last_visit DESC', nome: 'name COLLATE NOCASE' };
   const sort = sortMap[String(req.query.sort)] ?? 'id DESC';
   const inner = `SELECT c.*, ${clientStats} FROM clients c ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`;

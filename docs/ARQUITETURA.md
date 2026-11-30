@@ -26,7 +26,7 @@ feita no painel aparece imediatamente nas áreas públicas.
 └───────────────▲─────────────────────────────────────────────────┘
                 │ SQL (transações, triggers, índices, FKs)
 ┌───────────────┴─────────────────────────────────────────────────┐
-│  SQLite (node:sqlite, modo WAL) — data/escbarber.db             │
+│  PostgreSQL (Supabase; PGlite local) — server/db/schema.sql     │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -37,7 +37,7 @@ aqui. Optou-se por um **backend próprio** que cumpre os mesmos papéis:
 
 | Papel do Supabase            | Equivalente implementado                                              |
 |------------------------------|-----------------------------------------------------------------------|
-| PostgreSQL                   | SQLite com FKs, CHECKs, índices únicos parciais e triggers            |
+| PostgreSQL                   | PostgreSQL do Supabase com FKs, CHECKs, índices únicos parciais e triggers |
 | Auth                         | Sessões no servidor (token aleatório, só o hash fica no banco), scrypt |
 | RLS                          | Toda leitura administrativa passa pelo servidor, que verifica permissão; o navegador nunca acessa o banco |
 | Storage                      | Pasta `uploads/` servida com cabeçalhos seguros                       |

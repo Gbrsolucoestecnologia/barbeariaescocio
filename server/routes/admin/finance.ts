@@ -366,7 +366,7 @@ const reports: Record<string, { title: string; perm: 'finance.view' | 'reports.v
     build: (from, to) => {
       const rows = all(
         `WITH d AS (
-           SELECT p.paid_at day, SUM(p.amount_cents) received, SUM(p.fee_cents) fees, 0 billed FROM finance_payments p JOIN finance_entries e ON e.id = p.entry_id
+           SELECT p.paid_at AS day, SUM(p.amount_cents) received, SUM(p.fee_cents) fees, 0 billed FROM finance_payments p JOIN finance_entries e ON e.id = p.entry_id
            WHERE e.type='receita' AND p.paid_at BETWEEN ? AND ? GROUP BY p.paid_at
            UNION ALL
            SELECT competence_date, 0, 0, SUM(amount_cents) FROM finance_entries WHERE type='receita' AND origin_type <> 'estorno' AND status NOT IN ('cancelado','estornado')
@@ -381,12 +381,12 @@ const reports: Record<string, { title: string; perm: 'finance.view' | 'reports.v
     build: (from, to) => ({
       columns: [{ key: 'category', label: 'Categoria' }, { key: 'competencia', label: 'Competência', money: true }, { key: 'pago', label: 'Pago no período', money: true }, { key: 'em_aberto', label: 'Em aberto', money: true }],
       rows: all(
-        `SELECT COALESCE(c.name,'Sem categoria') category,
+        `SELECT * FROM (SELECT COALESCE(c.name,'Sem categoria') category,
            COALESCE(SUM(CASE WHEN e.competence_date BETWEEN ? AND ? AND e.status NOT IN ('cancelado','estornado') THEN e.amount_cents END),0) competencia,
            COALESCE(SUM((SELECT SUM(amount_cents) FROM finance_payments p WHERE p.entry_id = e.id AND p.paid_at BETWEEN ? AND ?)),0) pago,
            COALESCE(SUM(CASE WHEN e.status IN ('pendente','parcial') AND e.due_date BETWEEN ? AND ? THEN e.amount_cents - COALESCE((SELECT SUM(amount_cents) FROM finance_payments p WHERE p.entry_id = e.id),0) END),0) em_aberto
          FROM finance_entries e LEFT JOIN finance_categories c ON c.id = e.category_id WHERE e.type = 'despesa'
-         GROUP BY category HAVING competencia + pago + em_aberto > 0 ORDER BY pago DESC`, from, to, from, to, from, to,
+         GROUP BY category) t WHERE competencia + pago + em_aberto > 0 ORDER BY pago DESC`, from, to, from, to, from, to,
       ),
     }),
   },
@@ -440,7 +440,7 @@ const reports: Record<string, { title: string; perm: 'finance.view' | 'reports.v
     build: (from, to) => ({
       columns: [{ key: 'service', label: 'Serviço' }, { key: 'done', label: 'Concluídos' }, { key: 'scheduled', label: 'Agendados' }, { key: 'cancelled', label: 'Cancelados/ausentes' }, { key: 'revenue', label: 'Receita (concluídos)', money: true }],
       rows: all(
-        `SELECT service_name service, SUM(status='concluido') done, SUM(status IN ('aguardando','confirmado')) scheduled, SUM(status IN ('cancelado','nao_compareceu')) cancelled,
+        `SELECT service_name service, COUNT(*) FILTER (WHERE status='concluido') done, COUNT(*) FILTER (WHERE status IN ('aguardando','confirmado')) scheduled, COUNT(*) FILTER (WHERE status IN ('cancelado','nao_compareceu')) cancelled,
            SUM(CASE WHEN status='concluido' THEN price_cents ELSE 0 END) revenue
          FROM appointments WHERE date BETWEEN ? AND ? GROUP BY service_name ORDER BY done DESC, scheduled DESC`, from, to,
       ),
@@ -466,7 +466,7 @@ const reports: Record<string, { title: string; perm: 'finance.view' | 'reports.v
         columns: [{ key: 'type', label: 'Tipo' }, { key: 'description', label: 'Descrição' }, { key: 'supplier', label: 'Fornecedor' }, { key: 'due_date', label: 'Vencimento' }, { key: 'days', label: 'Dias de atraso' }, { key: 'open', label: 'Em aberto', money: true }],
         rows: all(
           `SELECT CASE e.type WHEN 'receita' THEN 'A receber' ELSE 'A pagar' END type, e.description, e.supplier, e.due_date,
-             CAST(julianday(?) - julianday(e.due_date) AS INTEGER) days,
+             (?::date - e.due_date::date) days,
              e.amount_cents - COALESCE((SELECT SUM(amount_cents) FROM finance_payments WHERE entry_id = e.id),0) open
            FROM finance_entries e WHERE e.status IN ('pendente','parcial') AND e.due_date < ? ORDER BY e.due_date`, today, today,
         ),

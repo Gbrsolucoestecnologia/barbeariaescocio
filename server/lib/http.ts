@@ -29,9 +29,9 @@ export function errorHandler(err: any, _req: Request, res: Response, _next: Next
   if (err?.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Arquivo acima do tamanho permitido.' });
   const msg = String(err?.message || '');
   if (msg.includes('SLOT_CONFLICT')) return res.status(409).json({ error: 'Este horário acabou de ser reservado. Escolha outro horário.' });
-  if (msg.includes('UNIQUE constraint failed')) return res.status(409).json({ error: 'Já existe um registro com esses dados (valor duplicado).' });
-  if (msg.includes('CHECK constraint failed')) return res.status(400).json({ error: 'Valores fora das regras permitidas.' });
-  if (msg.includes('FOREIGN KEY constraint failed')) return res.status(409).json({ error: 'Registro vinculado a outros dados; não pode ser alterado/excluído.' });
+  if (err?.code === '23505' || msg.includes('UNIQUE constraint failed')) return res.status(409).json({ error: 'Já existe um registro com esses dados (valor duplicado).' });
+  if (err?.code === '23514' || err?.code === '23502' || msg.includes('CHECK constraint failed')) return res.status(400).json({ error: 'Valores fora das regras permitidas.' });
+  if (err?.code === '23503' || msg.includes('FOREIGN KEY constraint failed')) return res.status(409).json({ error: 'Registro vinculado a outros dados; não pode ser alterado/excluído.' });
   console.error('[erro]', err);
   res.status(500).json({ error: 'Erro interno. Tente novamente.' });
 }

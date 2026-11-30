@@ -12,8 +12,8 @@ Arquitetura, navegação e modelo de dados: [`docs/ARQUITETURA.md`](docs/ARQUITE
 |---|---|
 | Frontend | React 19 + TypeScript, Vite, Tailwind CSS 4, Motion (animações), Recharts (gráficos) |
 | Backend | Node.js 22.13+ (testado no 24), Express 5, Zod (validação) |
-| Banco | SQLite nativo do Node (`node:sqlite`, modo WAL), triggers e índices de integridade |
-| Arquivos | Pasta `uploads/` (imagens comprimidas no navegador, tipo validado pela assinatura binária) |
+| Banco | PostgreSQL (Supabase em produção; PGlite embutido no desenvolvimento e nos testes), triggers e índices de integridade |
+| Arquivos | Supabase Storage (ou pasta `uploads/` localmente); imagens comprimidas no navegador, tipo validado pela assinatura binária |
 | Pagamentos | Mercado Pago Checkout Pro (Pix/cartão), confirmação por webhook + consulta à API |
 
 ## Rodar em desenvolvimento
@@ -28,7 +28,7 @@ npm run dev
 
 - Site: http://localhost:5173 · API: http://localhost:3001
 - No Windows deste computador também existe o atalho `dev.cmd` (garante o Node instalado via winget no PATH).
-- O banco é criado automaticamente em `data/escbarber.db` com os dados iniciais (perfis, categorias, formas de pagamento,
+- O banco local (Postgres embutido, PGlite) fica em `data/pg` e é criado automaticamente com os dados iniciais (perfis, categorias, formas de pagamento,
   horários e o plano **Combo Completo — R$ 35,00**).
 
 ### Primeiro administrador
@@ -37,7 +37,7 @@ O administrador inicial é criado por script no servidor — a senha **não fica
 apenas o hash (scrypt) é salvo. Passe a senha somente na linha de comando:
 
 ```bash
-ADMIN_EMAIL=gbrsolucoestecnologia@gmail.com ADMIN_INITIAL_PASSWORD='<senha temporária>' npm run bootstrap-admin
+ADMIN_EMAIL=admin@seudominio.com.br ADMIN_INITIAL_PASSWORD='<senha temporária>' npm run bootstrap-admin
 ```
 
 (PowerShell: `$env:ADMIN_EMAIL='...'; $env:ADMIN_INITIAL_PASSWORD='...'; npm run bootstrap-admin`)
@@ -72,7 +72,18 @@ CSRF e SEO.
 
 `npm run typecheck` verifica os tipos de todo o projeto.
 
-## Publicação em produção
+## Publicação na Vercel + Supabase
+
+1. No Supabase, crie o projeto (região São Paulo) e preencha no `.env` local: `DATABASE_URL` (Transaction pooler, porta 6543),
+   `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY`.
+2. Copie os dados atuais do SQLite e da pasta `uploads/` para o Supabase (uma vez): `npm run migrate-sqlite`.
+3. Em `vercel.json`, troque `SUPABASE_URL_AQUI` pela URL do projeto (as imagens em `/uploads/...` são servidas pelo Storage).
+4. Na Vercel, defina as variáveis `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `APP_URL`, `NODE_ENV=production` e `TRUST_PROXY=1`.
+5. Publique: `npm run deploy` (gera `api/index.mjs` + `dist-vercel/` localmente e envia já compilado).
+
+Limites: a Vercel aceita no máximo ~4,5 MB por envio, então vídeos maiores devem ser publicados por link (YouTube/Vimeo) na galeria.
+
+## Publicação em servidor próprio
 
 ```bash
 npm ci
@@ -92,7 +103,7 @@ Com `NODE_ENV=production` o servidor entrega o site compilado (`dist/`), injeta 
 Recomendações:
 - Hospede em um servidor/VPS com disco persistente (ex.: VPS Linux, Railway/Render com volume) atrás de HTTPS (Nginx/Caddy).
   Defina `TRUST_PROXY=1` quando houver proxy reverso.
-- **Faça backup** diário de `data/` e `uploads/` (o arquivo SQLite pode ser copiado com o servidor parado ou via `sqlite3 .backup`).
+- **Faça backup** do banco Postgres (o Supabase faz backups diários) e dos arquivos enviados.
 - Rode `npm run bootstrap-admin` uma vez no servidor de produção.
 
 ## Variáveis de ambiente
@@ -104,7 +115,8 @@ Copie `.env.example` para `.env` (o `.env` é ignorado pelo Git).
 | `NODE_ENV` | produção | `production` ativa build estático, CSP, HSTS e cookies seguros |
 | `PORT` | não | Porta da API/servidor (padrão 3001) |
 | `APP_URL` | **sim em produção** | URL pública (ex.: `https://escossio.com.br`). Usada em e-mails, retorno do pagamento, sitemap e Open Graph |
-| `DATABASE_PATH` | não | Caminho do banco (padrão `./data/escbarber.db`) |
+| `DATABASE_URL` | **sim em produção** | String de conexão do Postgres (Supabase). Vazio em dev = PGlite local em `data/pg` |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | produção | Storage dos arquivos enviados (bucket `SUPABASE_BUCKET`, padrão `uploads`) |
 | `UPLOADS_DIR` | não | Pasta de uploads (padrão `./uploads`) |
 | `TRUST_PROXY` | atrás de proxy | `1` para usar o IP real do cliente (limites de tentativas) |
 | `ADMIN_EMAIL` / `ADMIN_INITIAL_PASSWORD` | só no bootstrap | Usadas apenas por `npm run bootstrap-admin` — não deixe a senha salva no `.env` |
@@ -161,4 +173,4 @@ como está (ele aplica as permissões) e use RLS negando acesso direto do papel 
 
 - Relatórios exportam CSV; o PDF é gerado pela impressão do navegador ("Imprimir / salvar PDF").
 - Pedidos são agrupados por data UTC nos relatórios de vendas (diferença possível apenas para pedidos feitos após 21h).
-- O banco SQLite atende muito bem uma barbearia em um único servidor; para várias instâncias simultâneas, migre para PostgreSQL.
+- O banco é PostgreSQL; as consultas passam por uma ponte síncrona (`server/db/index.ts`) que serializa as requisições de cada instância. Se o tráfego crescer muito, migre para chamadas assíncronas.

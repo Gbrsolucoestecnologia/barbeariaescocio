@@ -39,7 +39,7 @@ dashboardRouter.get('/dashboard', requirePerm('dashboard.view'), (req, res) => {
          GROUP BY a.service_name ORDER BY n DESC LIMIT 5`, from, to,
       ),
       series: all(
-        `SELECT a.date day, SUM(a.status = 'concluido') completed, SUM(a.status IN ('aguardando','confirmado')) scheduled, SUM(a.status IN ('cancelado','nao_compareceu')) cancelled
+        `SELECT a.date AS day, COUNT(*) FILTER (WHERE a.status = 'concluido') completed, COUNT(*) FILTER (WHERE a.status IN ('aguardando','confirmado')) scheduled, COUNT(*) FILTER (WHERE a.status IN ('cancelado','nao_compareceu')) cancelled
          FROM appointments a WHERE a.date BETWEEN ? AND ? ${scope} GROUP BY a.date ORDER BY a.date`, from, to,
       ),
     };
@@ -61,7 +61,7 @@ dashboardRouter.get('/dashboard', requirePerm('dashboard.view'), (req, res) => {
       expenses_cents: expensesBilled,
       result_cents: r.result,
       series: all(
-        `SELECT p.paid_at day,
+        `SELECT p.paid_at AS day,
            SUM(CASE WHEN e.type='receita' THEN p.amount_cents - p.fee_cents ELSE 0 END) income,
            SUM(CASE WHEN e.type='despesa' THEN p.amount_cents ELSE 0 END) expense
          FROM finance_payments p JOIN finance_entries e ON e.id = p.entry_id WHERE p.paid_at BETWEEN ? AND ? GROUP BY p.paid_at ORDER BY p.paid_at`, from, to,
@@ -81,7 +81,7 @@ dashboardRouter.get('/dashboard', requirePerm('dashboard.view'), (req, res) => {
          WHERE o.payment_status = 'aprovado' AND substr(o.created_at,1,10) BETWEEN ? AND ? GROUP BY oi.name ORDER BY qty DESC LIMIT 5`, from, to,
       ),
       series: all(
-        `SELECT substr(created_at,1,10) day, COUNT(*) orders, SUM(CASE WHEN payment_status='aprovado' THEN total_cents ELSE 0 END) paid_cents
+        `SELECT substr(created_at,1,10) AS day, COUNT(*) orders, SUM(CASE WHEN payment_status='aprovado' THEN total_cents ELSE 0 END) paid_cents
          FROM orders WHERE substr(created_at,1,10) BETWEEN ? AND ? AND status <> 'cancelado' GROUP BY day ORDER BY day`, from, to,
       ),
     };

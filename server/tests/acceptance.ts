@@ -8,15 +8,24 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
+import { spawn } from 'node:child_process';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'escossio-test-'));
-process.env.DATABASE_PATH = path.join(tmp, 'test.db');
+// Postgres embutido (PGlite) em memória, num processo separado: a ponte síncrona do banco bloqueia esta thread
+const PG_PORT = 54000 + Math.floor(Math.random() * 900);
+const pgProc = spawn(process.execPath, ['--import', 'tsx', path.join(import.meta.dirname, '../scripts/pglite-server.ts'), String(PG_PORT)], { stdio: ['ignore', 'pipe', 'inherit'] });
+await new Promise<void>((ok, fail) => {
+  pgProc.stdout!.on('data', (d) => String(d).includes('PGLITE_READY') && ok());
+  pgProc.once('exit', (c) => fail(new Error(`PGlite saiu (${c})`)));
+});
+process.env.DATABASE_URL = `postgres://postgres@127.0.0.1:${PG_PORT}/postgres`;
+process.env.SUPABASE_URL = '';
 process.env.UPLOADS_DIR = path.join(tmp, 'uploads');
 process.env.SMTP_HOST = '';
 process.env.MP_ACCESS_TOKEN = '';
 process.env.RATE_LIMIT_FACTOR = '50';
 
-const { openDb, run, get, getDb } = await import('../db/index.ts');
+const { openDb, run, get, closeDb } = await import('../db/index.ts');
 const { hashPassword } = await import('../lib/auth.ts');
 const { createApp } = await import('../index.ts');
 const { addDays, nowLocal, weekdayOf } = await import('../lib/time.ts');
@@ -328,7 +337,7 @@ await test('Atendimento concluído e pago gera receita vinculada; agendamento fu
 });
 
 await test('12. Alterações persistem após reabrir o banco (reinício do servidor)', async () => {
-  getDb().close();
+  closeDb();
   openDb();
   eq(get<any>("SELECT price_cents FROM services WHERE slug = 'combo-completo'")!.price_cents, 4500, 'preço persistido');
   eq((await visitor.get(`/api/public/store/shop/products/${productSlug}`)).data.images.length, 3, 'produto persistido');
@@ -340,8 +349,39 @@ await test('SEO: sitemap, robots e bloqueio de indexação do painel', async () 
   expect((await (await fetch(BASE + '/robots.txt')).text()).includes('Disallow: /admin'), 'robots');
 });
 
+await test('Postgres: todas as consultas de leitura do painel e do site executam sem erro', async () => {
+  const from = addDays(today, -40), to = addDays(today, 40);
+  const anyId = (t: string) => get<any>(`SELECT id FROM ${t} ORDER BY id LIMIT 1`)?.id ?? 1;
+  const reports = ['receitas', 'despesas', 'resultado', 'vendas_produto', 'vendas_categoria', 'servicos', 'comissoes', 'atrasadas', 'estoque'];
+  const urls = [
+    `/api/admin/dashboard?from=${from}&to=${to}`, `/api/admin/appointments?from=${from}&to=${to}&q=Teste&order=desc`,
+    `/api/admin/appointments/${anyId('appointments')}`, '/api/admin/services', '/api/admin/professionals', '/api/admin/schedule',
+    '/api/admin/clients', '/api/admin/clients?filter=com_compras&sort=gasto', '/api/admin/clients?filter=com_atendimentos&sort=recente',
+    '/api/admin/clients?filter=sem_retorno&sort=nome&q=5511', `/api/admin/clients/${anyId('clients')}`,
+    '/api/admin/site', '/api/admin/site/content', '/api/admin/media', '/api/admin/media?kind=image', '/api/admin/gallery',
+    '/api/admin/categories', '/api/admin/products?q=rel&status=ativos', `/api/admin/products/${anyId('products')}`,
+    '/api/admin/stock/movements', `/api/admin/stock/movements?product_id=${anyId('products')}`,
+    `/api/admin/orders?q=a&from=${from}&to=${to}`, `/api/admin/orders/${anyId('orders')}`,
+    '/api/admin/finance/meta', `/api/admin/finance/overview?from=${from}&to=${to}`, `/api/admin/finance/cashflow?from=${from}&to=${to}`,
+    `/api/admin/finance/cashflow?from=${from}&to=${to}&group=month`, `/api/admin/finance/entries?q=a&status=abertos&from=${from}&to=${to}`,
+    `/api/admin/finance/entries/${anyId('finance_entries')}`, '/api/admin/reports',
+    ...reports.map((k) => `/api/admin/reports/${k}?from=${from}&to=${to}`),
+    '/api/admin/users', `/api/admin/users/${anyId('users')}/sessions`, '/api/admin/roles', '/api/admin/settings',
+    '/api/admin/settings/timezones', `/api/admin/audit?q=a&from=${from}&to=${to}`,
+    '/api/public/site', '/api/public/services', '/api/public/gallery', '/api/public/cart',
+    '/api/public/store/shop/categories', '/api/public/store/shop/products?q=rel', `/api/public/store/shop/products/${productSlug}`,
+  ];
+  const failed: string[] = [];
+  for (const u of urls) {
+    const r = await admin.get(u);
+    if (r.status >= 500) failed.push(`${u} → ${r.status}`);
+  }
+  expect(!failed.length, failed.join('; '));
+});
+
 server.close();
-getDb().close();
+closeDb();
+pgProc.kill();
 fs.rmSync(tmp, { recursive: true, force: true });
 
 let failed = 0;

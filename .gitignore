@@ -7,3 +7,11 @@ uploads/
 !.env.example
 *.log
 .claude/
+# gerados no deploy (npm run build:vercel)
+dist-vercel/
+api/index.mjs
+.vercel/
+# documentos de outros clientes (não fazem parte do site)
+*.pdf
+Aviso Makro*
+proposta/

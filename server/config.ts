@@ -9,8 +9,18 @@ export const config = {
   port: Number(env.PORT || 3001),
   isProd: env.NODE_ENV === 'production',
   appUrl: (env.APP_URL || 'http://localhost:5173').replace(/\/$/, ''),
-  databasePath: path.resolve(env.DATABASE_PATH || './data/escbarber.db'),
+  // Sem DATABASE_URL em desenvolvimento usa o Postgres local embutido (PGlite) iniciado por `npm run dev`
+  // DATABASE_PASSWORD (opcional) substitui o marcador da URL copiada do Supabase, já com a codificação de caracteres especiais
+  databaseUrl: (env.DATABASE_URL || (env.NODE_ENV === 'production' ? '' : 'postgres://postgres@127.0.0.1:54329/postgres'))
+    .replace('[YOUR-DATABASE-PASSWORD]', encodeURIComponent(env.DATABASE_PASSWORD || '')),
+  databaseSchema: env.DATABASE_SCHEMA || '', // esquema próprio num projeto compartilhado; vazio = public
   uploadsDir: path.resolve(env.UPLOADS_DIR || './uploads'),
+  // Supabase Storage: quando configurado, os uploads vão para o bucket em vez da pasta local
+  supabase: {
+    url: (env.SUPABASE_URL || '').replace(/\/$/, ''),
+    serviceKey: env.SUPABASE_SERVICE_ROLE_KEY || '',
+    bucket: env.SUPABASE_BUCKET || 'uploads',
+  },
   trustProxy: env.TRUST_PROXY === '1',
   smtp: {
     host: env.SMTP_HOST || '',

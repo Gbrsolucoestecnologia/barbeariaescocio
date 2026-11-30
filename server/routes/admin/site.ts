@@ -1,15 +1,13 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { config } from '../../config.ts';
 import { all, get, nowIso, run, tx } from '../../db/index.ts';
 import { audit } from '../../lib/audit.ts';
 import { requirePerm } from '../../lib/auth.ts';
 import { CONTENT_KEYS, DEFAULT_CONTENT, type ContentKey } from '../../lib/content-defaults.ts';
 import { badRequest, conflict, notFound, parse } from '../../lib/http.ts';
+import { removeUpload, saveUpload } from '../../lib/storage.ts';
 
 export const siteRouter = Router();
 
@@ -137,35 +135,27 @@ function sniff(buf: Buffer): string | null {
 }
 
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: (_req, _file, cb) => {
-      const dir = path.join(config.uploadsDir, new Date().toISOString().slice(0, 7));
-      fs.mkdirSync(dir, { recursive: true });
-      cb(null, dir);
-    },
-    filename: (_req, file, cb) => cb(null, `${crypto.randomBytes(12).toString('hex')}.${MIME[file.mimetype]?.ext ?? 'bin'}`),
-  }),
+  storage: multer.memoryStorage(),
   limits: { fileSize: 80 << 20, files: 10 },
   fileFilter: (_req, file, cb) => (MIME[file.mimetype] ? cb(null, true) : cb(badRequest('Formato não suportado. Use JPG, PNG, WEBP, GIF, AVIF, MP4 ou WEBM.'))),
 });
 
 const mediaPerms = requirePerm('site.edit', 'gallery.manage', 'products.manage', 'services.manage', 'professionals.manage', 'finance.manage', 'settings.manage');
 
-siteRouter.post('/media', mediaPerms, upload.array('files', 10), (req, res) => {
+siteRouter.post('/media', mediaPerms, upload.array('files', 10), async (req, res) => {
   const files = (req.files as Express.Multer.File[]) ?? [];
   if (!files.length) throw badRequest('Nenhum arquivo enviado.');
   const out: any[] = [];
+  const saved: string[] = [];
   try {
     for (const f of files) {
-      const fd = fs.openSync(f.path, 'r');
-      const head = Buffer.alloc(16);
-      fs.readSync(fd, head, 0, 16, 0);
-      fs.closeSync(fd);
-      const real = sniff(head);
+      const real = sniff(f.buffer);
       const info = real ? MIME[real] : undefined;
       if (!real || !info || info.kind !== MIME[f.mimetype].kind) throw badRequest(`Arquivo "${f.originalname}" não é uma imagem/vídeo válido.`);
       if (f.size > info.max) throw badRequest(`"${f.originalname}" excede ${info.max >> 20} MB.`);
-      const rel = path.relative(config.uploadsDir, f.path).split(path.sep).join('/');
+      const rel = `${new Date().toISOString().slice(0, 7)}/${crypto.randomBytes(12).toString('hex')}.${info.ext}`;
+      await saveUpload(rel, f.buffer, real);
+      saved.push(rel);
       const url = `/uploads/${rel}`;
       const width = Number(req.body?.width) || null;
       const height = Number(req.body?.height) || null;
@@ -174,7 +164,7 @@ siteRouter.post('/media', mediaPerms, upload.array('files', 10), (req, res) => {
       out.push({ id, url, kind: info.kind, mime: real, size: f.size });
     }
   } catch (e) {
-    for (const f of files) if (!out.some((o) => o.url.endsWith(path.basename(f.path)))) fs.rmSync(f.path, { force: true });
+    for (const rel of saved) if (!out.some((o) => o.url === `/uploads/${rel}`)) await removeUpload(rel);
     throw e;
   }
   audit(req, 'midia_enviada', 'media', out.map((o) => o.id).join(','));
@@ -198,13 +188,12 @@ function mediaUsage(url: string): string[] {
   return used;
 }
 
-siteRouter.delete('/media/:id', mediaPerms, (req, res) => {
+siteRouter.delete('/media/:id', mediaPerms, async (req, res) => {
   const m = get('SELECT * FROM media WHERE id = ?', Number(req.params.id));
   if (!m) throw notFound();
   const used = mediaUsage(m.url);
   if (used.length && req.query.force !== '1') throw conflict(`Arquivo em uso: ${used.join(', ')}. Remova as referências antes de excluir.`);
-  const file = path.join(config.uploadsDir, m.url.replace(/^\/uploads\//, ''));
-  if (file.startsWith(config.uploadsDir)) fs.rmSync(file, { force: true });
+  if (m.url.startsWith('/uploads/') && !m.url.includes('..')) await removeUpload(m.url.slice('/uploads/'.length));
   run('DELETE FROM media WHERE id = ?', m.id);
   audit(req, 'midia_excluida', 'media', m.id, { url: m.url });
   res.json({ ok: true });
