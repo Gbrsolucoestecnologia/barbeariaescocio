@@ -6,7 +6,19 @@ export class ApiError extends Error {
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
+// Vitrine no GitHub Pages (vite build --mode pages): respostas públicas congeladas em demo-api.json, sem servidor
+let demoData: Promise<Record<string, unknown>> | undefined;
+async function demoRequest<T>(method: Method, url: string): Promise<T> {
+  if (method !== 'GET') throw new ApiError(0, 'Esta é uma versão de demonstração: agendamentos, compras e o painel funcionam no site completo.');
+  demoData ??= fetch(`${import.meta.env.BASE_URL}demo-api.json`).then((r) => r.json());
+  const d = await demoData;
+  const hit = d[url] ?? d[url.split('?')[0]];
+  if (hit === undefined) throw new ApiError(404, 'Indisponível na versão de demonstração.');
+  return structuredClone(hit) as T;
+}
+
 async function request<T>(method: Method, url: string, body?: unknown): Promise<T> {
+  if (import.meta.env.MODE === 'pages') return demoRequest<T>(method, url);
   const isForm = body instanceof FormData;
   let res: Response;
   try {
