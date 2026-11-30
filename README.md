@@ -16,6 +16,12 @@ Arquitetura, navegação e modelo de dados: [`docs/ARQUITETURA.md`](docs/ARQUITE
 | Arquivos | Supabase Storage (ou pasta `uploads/` localmente); imagens comprimidas no navegador, tipo validado pela assinatura binária |
 | Pagamentos | Mercado Pago Checkout Pro (Pix/cartão), confirmação por webhook + consulta à API |
 
+## Vitrine online (GitHub Pages)
+
+**https://gbrsolucoestecnologia.github.io/barbeariaescocio/** — versão de demonstração estática: mostra o site com os dados
+congelados na data da publicação; agendar, comprar e o painel só funcionam no site completo.
+Atualizar: com `npm run dev` rodando, `npm run build:pages` e publicar a pasta `dist-pages/` no branch `gh-pages`.
+
 ## Ver rodando no navegador (GitHub Codespaces)
 
 [![Abrir no GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Gbrsolucoestecnologia/barbeariaescocio)
