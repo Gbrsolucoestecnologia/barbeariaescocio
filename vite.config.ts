@@ -8,6 +8,7 @@ export default defineConfig({
   build: { outDir: '../dist', emptyOutDir: true, sourcemap: false },
   server: {
     port: 5173,
+    allowedHosts: ['.app.github.dev'], // endereço público do GitHub Codespaces
     proxy: {
       '/api': 'http://localhost:3001',
       '/uploads': 'http://localhost:3001',

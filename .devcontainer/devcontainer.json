@@ -1,0 +1,9 @@
+{
+  // Abre o projeto rodando no GitHub Codespaces: instala, sobe o banco local (PGlite), a API e o site.
+  "name": "Escossio",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:24",
+  "postCreateCommand": "npm ci",
+  "postAttachCommand": "npm run dev",
+  "forwardPorts": [5173],
+  "portsAttributes": { "5173": { "label": "Site", "onAutoForward": "openBrowser" } }
+}

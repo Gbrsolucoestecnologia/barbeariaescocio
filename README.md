@@ -16,6 +16,14 @@ Arquitetura, navegação e modelo de dados: [`docs/ARQUITETURA.md`](docs/ARQUITE
 | Arquivos | Supabase Storage (ou pasta `uploads/` localmente); imagens comprimidas no navegador, tipo validado pela assinatura binária |
 | Pagamentos | Mercado Pago Checkout Pro (Pix/cartão), confirmação por webhook + consulta à API |
 
+## Ver rodando no navegador (GitHub Codespaces)
+
+[![Abrir no GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Gbrsolucoestecnologia/barbeariaescocio)
+
+Clique no botão, aguarde a instalação (alguns minutos na primeira vez) e o site abre sozinho numa aba nova.
+O banco é local e começa vazio (só com os dados iniciais). Para entrar no painel, crie um administrador no terminal do Codespace:
+`ADMIN_EMAIL=voce@exemplo.com ADMIN_INITIAL_PASSWORD='<senha temporária>' npm run bootstrap-admin`.
+
 ## Rodar em desenvolvimento
 
 ```bash
